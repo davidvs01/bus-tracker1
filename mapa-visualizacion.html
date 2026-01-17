@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>🗺️ Mapa Bus Ruta 446</title>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: Arial, sans-serif;
+            background: #f5f5f5;
+        }
+        
+        .header {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 15px 20px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.2);
+        }
+        
+        .header h1 {
+            font-size: 1.5em;
+            margin-bottom: 5px;
+        }
+        
+        .header p {
+            opacity: 0.9;
+            font-size: 0.9em;
+        }
+        
+        .status-bar {
+            background: white;
+            padding: 10px 20px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.1);
+        }
+        
+        .status-indicator {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        
+        .status-dot {
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            background: #28a745;
+            animation: pulse 2s infinite;
+        }
+        
+        .status-dot.offline {
+            background: #dc3545;
+            animation: none;
+        }
+        
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+        
+        .last-update {
+            font-size: 0.85em;
+            color: #666;
+        }
+        
+        #map {
+            height: calc(100vh - 160px);
+            width: 100%;
+        }
+        
+        .info-panel {
+            background: white;
+            padding: 15px 20px;
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+            gap: 15px;
+            box-shadow: 0 -2px 10px rgba(0,0,0,0.1);
+        }
+        
+        .info-card {
+            text-align: center;
+        }
+        
+        .info-card .icon {
+            font-size: 1.5em;
+            margin-bottom: 5px;
+        }
+        
+        .info-card .label {
+            font-size: 0.75em;
+            color: #666;
+            text-transform: uppercase;
+            margin-bottom: 3px;
+        }
+        
+        .info-card .value {
+            font-size: 1.1em;
+            font-weight: bold;
+            color: #333;
+        }
+        
+        .leaflet-popup-content-wrapper {
+            border-radius: 10px;
+        }
+        
+        .bus-popup {
+            text-align: center;
+            padding: 5px;
+        }
+        
+        .bus-popup h3 {
+            margin: 0 0 5px 0;
+            color: #667eea;
+        }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1>🚌 Rastreador de Buses</h1>
+        <p>Ruta 446 - La Reyes Santos</p>
+    </div>
+    
+    <div class="status-bar">
+        <div class="status-indicator">
+            <div class="status-dot" id="statusDot"></div>
+            <span id="statusText">Conectando...</span>
+        </div>
+        <div class="last-update" id="lastUpdate">
+            Última actualización: -
+        </div>
+    </div>
+    
+    <div id="map"></div>
+    
+    <div class="info-panel">
+        <div class="info-card">
+            <div class="icon">🚀</div>
+            <div class="label">Velocidad</div>
+            <div class="value" id="speed">0 km/h</div>
+        </div>
+        <div class="info-card">
+            <div class="icon">🎯</div>
+            <div class="label">Precisión</div>
+            <div class="value" id="accuracy">- m</div>
+        </div>
+        <div class="info-card">
+            <div class="icon">📍</div>
+            <div class="label">Latitud</div>
+            <div class="value" id="latitude">-</div>
+        </div>
+        <div class="info-card">
+            <div class="icon">📍</div>
+            <div class="label">Longitud</div>
+            <div class="value" id="longitude">-</div>
+        </div>
+    </div>
+
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
+        import { getDatabase, ref, onValue } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-database.js";
+
+        const firebaseConfig = {
+            apiKey: "AIzaSyCo7qzKBiDmgnPzQeMJCnRO9zFTAACZfEw",
+            authDomain: "rastreador-buses-sv.firebaseapp.com",
+            databaseURL: "https://rastreador-buses-sv-default-rtdb.firebaseio.com",
+            projectId: "rastreador-buses-sv",
+            storageBucket: "rastreador-buses-sv.firebasestorage.app",
+            messagingSenderId: "27237030610",
+            appId: "1:27237030610:web:9724a18cefed99d6d92b0b"
+        };
+
+        const app = initializeApp(firebaseConfig);
+        const database = getDatabase(app);
+
+        // Inicializar el mapa centrado en El Salvador
+        const map = L.map('map').setView([13.6929, -89.2182], 13);
+        
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            attribution: '© OpenStreetMap contributors',
+            maxZoom: 19
+        }).addTo(map);
+
+        // Icono personalizado para el bus
+        const busIcon = L.divIcon({
+            className: 'bus-marker',
+            html: '<div style="font-size: 40px; text-shadow: 2px 2px 4px rgba(0,0,0,0.3);">🚌</div>',
+            iconSize: [50, 50],
+            iconAnchor: [25, 25]
+        });
+
+        let busMarker = null;
+        let routePath = [];
+        let routeLine = null;
+        let lastUpdateTime = null;
+
+        const statusDot = document.getElementById('statusDot');
+        const statusText = document.getElementById('statusText');
+        const lastUpdateEl = document.getElementById('lastUpdate');
+        const speedEl = document.getElementById('speed');
+        const accuracyEl = document.getElementById('accuracy');
+        const latitudeEl = document.getElementById('latitude');
+        const longitudeEl = document.getElementById('longitude');
+
+        function updateStatus(online) {
+            if (online) {
+                statusDot.classList.remove('offline');
+                statusText.textContent = 'En línea';
+                statusText.style.color = '#28a745';
+            } else {
+                statusDot.classList.add('offline');
+                statusText.textContent = 'Sin señal';
+                statusText.style.color = '#dc3545';
+            }
+        }
+
+        // Escuchar cambios en tiempo real
+        const busRef = ref(database, 'buses/ruta446');
+        
+        onValue(busRef, (snapshot) => {
+            const data = snapshot.val();
+            
+            if (data) {
+                const lat = data.latitude;
+                const lng = data.longitude;
+                
+                // Actualizar marcador
+                if (!busMarker) {
+                    busMarker = L.marker([lat, lng], { icon: busIcon }).addTo(map);
+                    busMarker.bindPopup(`
+                        <div class="bus-popup">
+                            <h3>🚌 Ruta 446</h3>
+                            <p>La Reyes Santos</p>
+                        </div>
+                    `);
+                    map.setView([lat, lng], 15);
+                } else {
+                    busMarker.setLatLng([lat, lng]);
+                }
+
+                // Agregar a la ruta
+                routePath.push([lat, lng]);
+                if (routePath.length > 100) {
+                    routePath.shift();
+                }
+
+                // Dibujar ruta
+                if (routeLine) {
+                    map.removeLayer(routeLine);
+                }
+                if (routePath.length > 1) {
+                    routeLine = L.polyline(routePath, {
+                        color: '#667eea',
+                        weight: 4,
+                        opacity: 0.7,
+                        smoothFactor: 1
+                    }).addTo(map);
+                }
+
+                // Actualizar información
+                speedEl.textContent = data.speed.toFixed(1) + ' km/h';
+                accuracyEl.textContent = data.accuracy + ' m';
+                latitudeEl.textContent = lat.toFixed(6);
+                longitudeEl.textContent = lng.toFixed(6);
+                lastUpdateEl.textContent = 'Última actualización: ' + data.lastUpdate;
+                
+                lastUpdateTime = Date.now();
+                updateStatus(true);
+            } else {
+                updateStatus(false);
+            }
+        }, (error) => {
+            console.error('Error:', error);
+            updateStatus(false);
+        });
+
+        // Verificar si está offline
+        setInterval(() => {
+            if (lastUpdateTime && (Date.now() - lastUpdateTime > 30000)) {
+                updateStatus(false);
+            }
+        }, 5000);
+
+        // Botón para centrar en el bus
+        const centerButton = L.control({position: 'topright'});
+        centerButton.onAdd = function() {
+            const btn = L.DomUtil.create('button', 'leaflet-bar');
+            btn.innerHTML = '📍';
+            btn.style.backgroundColor = 'white';
+            btn.style.width = '40px';
+            btn.style.height = '40px';
+            btn.style.fontSize = '20px';
+            btn.style.border = '2px solid rgba(0,0,0,0.2)';
+            btn.style.cursor = 'pointer';
+            btn.title = 'Centrar en el bus';
+            
+            btn.onclick = function() {
+                if (busMarker) {
+                    map.setView(busMarker.getLatLng(), 16);
+                }
+            };
+            
+            return btn;
+        };
+        centerButton.addTo(map);
+    </script>
+</body>
+</html>

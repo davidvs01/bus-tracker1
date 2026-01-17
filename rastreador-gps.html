@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>📡 Rastreador GPS - Bus 446</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: Arial, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+        }
+        
+        .container {
+            background: white;
+            border-radius: 20px;
+            padding: 30px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.3);
+            max-width: 400px;
+            width: 100%;
+        }
+        
+        h1 {
+            text-align: center;
+            color: #333;
+            margin-bottom: 20px;
+            font-size: 1.5em;
+        }
+        
+        .status {
+            text-align: center;
+            padding: 15px;
+            border-radius: 10px;
+            margin: 20px 0;
+            font-weight: bold;
+            font-size: 1.1em;
+        }
+        
+        .status.waiting {
+            background: #fff3cd;
+            color: #856404;
+        }
+        
+        .status.active {
+            background: #d4edda;
+            color: #155724;
+        }
+        
+        .status.error {
+            background: #f8d7da;
+            color: #721c24;
+        }
+        
+        .info {
+            background: #f8f9fa;
+            padding: 15px;
+            border-radius: 10px;
+            margin: 15px 0;
+        }
+        
+        .info-row {
+            display: flex;
+            justify-content: space-between;
+            padding: 8px 0;
+            border-bottom: 1px solid #dee2e6;
+        }
+        
+        .info-row:last-child {
+            border-bottom: none;
+        }
+        
+        .label {
+            font-weight: bold;
+            color: #666;
+        }
+        
+        .value {
+            color: #333;
+        }
+        
+        .btn {
+            width: 100%;
+            padding: 15px;
+            border: none;
+            border-radius: 10px;
+            font-size: 1.1em;
+            font-weight: bold;
+            cursor: pointer;
+            margin: 10px 0;
+            transition: all 0.3s;
+        }
+        
+        .btn-start {
+            background: #28a745;
+            color: white;
+        }
+        
+        .btn-start:hover {
+            background: #218838;
+        }
+        
+        .btn-stop {
+            background: #dc3545;
+            color: white;
+        }
+        
+        .btn-stop:hover {
+            background: #c82333;
+        }
+        
+        .counter {
+            text-align: center;
+            font-size: 2em;
+            color: #667eea;
+            margin: 15px 0;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🚌 Rastreador GPS Bus 446</h1>
+        
+        <div class="status waiting" id="status">
+            ⏳ Esperando inicio...
+        </div>
+        
+        <button class="btn btn-start" id="startBtn">
+            🎯 Iniciar Rastreo
+        </button>
+        
+        <button class="btn btn-stop" id="stopBtn" style="display:none;">
+            ⏹️ Detener Rastreo
+        </button>
+        
+        <div class="counter" id="counter">0</div>
+        <p style="text-align: center; color: #666; font-size: 0.9em;">Actualizaciones enviadas</p>
+        
+        <div class="info">
+            <div class="info-row">
+                <span class="label">Última actualización:</span>
+                <span class="value" id="lastUpdate">-</span>
+            </div>
+            <div class="info-row">
+                <span class="label">Velocidad:</span>
+                <span class="value" id="speed">0 km/h</span>
+            </div>
+            <div class="info-row">
+                <span class="label">Precisión:</span>
+                <span class="value" id="accuracy">-</span>
+            </div>
+            <div class="info-row">
+                <span class="label">Coordenadas:</span>
+                <span class="value" id="coords">-</span>
+            </div>
+        </div>
+        
+        <p style="text-align: center; color: #999; font-size: 0.8em; margin-top: 20px;">
+            💡 Mantén esta página abierta y el teléfono conectado al cargador
+        </p>
+    </div>
+
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
+        import { getDatabase, ref, set } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-database.js";
+
+        const firebaseConfig = {
+            apiKey: "AIzaSyCo7qzKBiDmgnPzQeMJCnRO9zFTAACZfEw",
+            authDomain: "rastreador-buses-sv.firebaseapp.com",
+            databaseURL: "https://rastreador-buses-sv-default-rtdb.firebaseio.com",
+            projectId: "rastreador-buses-sv",
+            storageBucket: "rastreador-buses-sv.firebasestorage.app",
+            messagingSenderId: "27237030610",
+            appId: "1:27237030610:web:9724a18cefed99d6d92b0b"
+        };
+
+        const app = initializeApp(firebaseConfig);
+        const database = getDatabase(app);
+
+        let watchId = null;
+        let updateCount = 0;
+        let isTracking = false;
+
+        const statusEl = document.getElementById('status');
+        const startBtn = document.getElementById('startBtn');
+        const stopBtn = document.getElementById('stopBtn');
+        const counterEl = document.getElementById('counter');
+        const lastUpdateEl = document.getElementById('lastUpdate');
+        const speedEl = document.getElementById('speed');
+        const accuracyEl = document.getElementById('accuracy');
+        const coordsEl = document.getElementById('coords');
+
+        function updateStatus(message, type) {
+            statusEl.textContent = message;
+            statusEl.className = 'status ' + type;
+        }
+
+        function sendLocationToFirebase(position) {
+            const lat = position.coords.latitude;
+            const lng = position.coords.longitude;
+            const speed = position.coords.speed ? (position.coords.speed * 3.6).toFixed(1) : 0;
+            const accuracy = position.coords.accuracy.toFixed(0);
+            const timestamp = new Date().toISOString();
+
+            const locationData = {
+                latitude: lat,
+                longitude: lng,
+                speed: parseFloat(speed),
+                accuracy: parseFloat(accuracy),
+                timestamp: timestamp,
+                lastUpdate: new Date().toLocaleTimeString('es-SV')
+            };
+
+            set(ref(database, 'buses/ruta446'), locationData)
+                .then(() => {
+                    updateCount++;
+                    counterEl.textContent = updateCount;
+                    lastUpdateEl.textContent = locationData.lastUpdate;
+                    speedEl.textContent = speed + ' km/h';
+                    accuracyEl.textContent = accuracy + ' m';
+                    coordsEl.textContent = lat.toFixed(6) + ', ' + lng.toFixed(6);
+                    updateStatus('✅ Rastreando activamente', 'active');
+                })
+                .catch((error) => {
+                    console.error('Error:', error);
+                    updateStatus('❌ Error al enviar datos', 'error');
+                });
+        }
+
+        function handleError(error) {
+            console.error('GPS Error:', error);
+            let message = '❌ Error: ';
+            switch(error.code) {
+                case error.PERMISSION_DENIED:
+                    message += 'Permiso GPS denegado';
+                    break;
+                case error.POSITION_UNAVAILABLE:
+                    message += 'GPS no disponible';
+                    break;
+                case error.TIMEOUT:
+                    message += 'Tiempo agotado';
+                    break;
+                default:
+                    message += 'Error desconocido';
+            }
+            updateStatus(message, 'error');
+        }
+
+        startBtn.addEventListener('click', () => {
+            if (!navigator.geolocation) {
+                updateStatus('❌ Tu dispositivo no tiene GPS', 'error');
+                return;
+            }
+
+            const options = {
+                enableHighAccuracy: true,
+                timeout: 10000,
+                maximumAge: 0
+            };
+
+            watchId = navigator.geolocation.watchPosition(
+                sendLocationToFirebase,
+                handleError,
+                options
+            );
+
+            isTracking = true;
+            startBtn.style.display = 'none';
+            stopBtn.style.display = 'block';
+            updateStatus('🔄 Iniciando GPS...', 'waiting');
+        });
+
+        stopBtn.addEventListener('click', () => {
+            if (watchId !== null) {
+                navigator.geolocation.clearWatch(watchId);
+                watchId = null;
+            }
+            isTracking = false;
+            startBtn.style.display = 'block';
+            stopBtn.style.display = 'none';
+            updateStatus('⏸️ Rastreo detenido', 'waiting');
+        });
+
+        // Prevenir que la pantalla se apague
+        let wakeLock = null;
+        async function requestWakeLock() {
+            try {
+                if ('wakeLock' in navigator) {
+                    wakeLock = await navigator.wakeLock.request('screen');
+                }
+            } catch (err) {
+                console.log('Wake Lock error:', err);
+            }
+        }
+
+        if (isTracking) {
+            requestWakeLock();
+        }
+    </script>
+</body>
+</html>
